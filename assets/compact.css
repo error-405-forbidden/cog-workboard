@@ -219,3 +219,5 @@ dialog .sheet-foot{padding:10px 16px}
  .site-info .staff-name-row{justify-content:flex-end;margin-bottom:0}
  .notes-intro{margin:18px 0 14px}
 }
+/* 起動時のログイン確認中表示 */
+.login-checking{display:none;font-size:14px;color:var(--muted);margin-top:20px}.login-screen.checking .login-checking{display:block}.login-screen.checking .google-btn{display:none}

@@ -471,13 +471,18 @@ renderTags('qaTagRow',qaTags);renderDate();renderIdentity();
 // ---------- ログイン（Googleサインイン・許可メールアドレスのみ） ----------
 $('googleLoginBtn').addEventListener('click',function(){
   var provider=new firebase.auth.GoogleAuthProvider();
-  auth.signInWithPopup(provider).catch(function(err){
+  // 明示的に「端末に保存」でログインを保持する（アプリを閉じても再ログイン不要に）
+  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(function(){return auth.signInWithPopup(provider);}).catch(function(err){
     $('loginError').textContent='ログインに失敗しました: '+err.message;
     $('loginError').style.display='block';
   });
 });
 $('logoutBtn').addEventListener('click',function(){ auth.signOut(); });
+// 起動直後はログイン状態の確認が終わるまでボタンを出さない（保存済みログインの復元待ち）。
+// 確認前にボタンを押すと、不要なGoogleログイン画面が開いてしまうため。
+const authCheckTimer=setTimeout(()=>$('loginScreen').classList.remove('checking'),10000);
 const stopAuth=auth.onAuthStateChanged(function(user){
+  clearTimeout(authCheckTimer);$('loginScreen').classList.remove('checking');
   if(user&&!user.isAnonymous){
     if(ALLOWED_EMAILS.indexOf(user.email)===-1){
       cleanupData();$('loginScreen').hidden=false;$('appRoot').hidden=true;
