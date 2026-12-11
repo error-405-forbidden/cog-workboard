@@ -272,9 +272,9 @@ $('renameProjectSave').addEventListener('click',async()=>{
  if(renameBusy||!notesReady)return;
  const raw=$('renameProjectInput').value.trim();
  if(!raw){$('renameProjectError').textContent='新しい案件名を入力してください。';$('renameProjectError').hidden=false;return;}
- const newTag=canonicalProject(raw);
- if(newTag===noteProject){closeRename();return;}
- if(getNoteProjects().includes(newTag)){$('renameProjectError').textContent='その名前の案件はすでにあります。';$('renameProjectError').hidden=false;return;}
+ const newTag=W.canonicalProject(raw),problem=W.renameError(raw,noteProject,getNoteProjects());
+ if(problem===null){closeRename();return;}
+  if(problem){$('renameProjectError').textContent=problem;$('renameProjectError').hidden=false;return;}
  const oldTag=noteProject;renameBusy=true;syncNoteControls();$('renameProjectError').hidden=true;
  try{
   await W.renameProject(db,siteNotes,oldTag,newTag);
@@ -334,11 +334,11 @@ function renderNoteProjects(){
  // for a fixed number of days — a triangle at the row's left edge since the list
  // is too narrow for badge text without wrapping.
  const isNew=tag=>{const latest=activity.get(tag);return !!latest&&latest!==seenActivity[tag];};
- const countLabel=tag=>notesHasData?siteNotes.filter(n=>n.projectTag===tag).length+'件':'—';
- const projectButton=tag=>{const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew(tag)?' pinned':'');if(isNew(tag))b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===noteProject));b.innerHTML='<span class="project-name">'+esc(labelTag(tag))+'</span><span class="project-count">'+countLabel(tag)+'</span>';b.addEventListener('click',()=>chooseNoteProject(tag));return b;};
+ const badges=W.badgeColors(siteProjects),badgeOf=tag=>W.projectBadge(tag,siteProjects);
+ const projectButton=tag=>{const badge=badgeOf(tag);return W.createProjectButton({label:labelTag(tag),pressed:tag===noteProject,unseen:isNew(tag),badge,color:badges.get(badge),onClick:()=>chooseNoteProject(tag)});};
  const groups=W.groupProjects(projects,siteProjects,siteCategories);
  W.renderProjectGroups($('notesProjects'),{groups,current:noteProject,fold:categoryFold,projectButton,hasUnseen:isNew,onToggle:renderNoteProjects});
- W.renderProjectOptions($('notesProjectSelect'),groups,tag=>labelTag(tag)+(notesHasData?'（'+countLabel(tag)+'）':''));$('notesProjectSelect').value=noteProject;syncNoteControls();}
+ W.renderProjectOptions($('notesProjectSelect'),groups,tag=>labelTag(tag)+(badgeOf(tag)?'（'+badgeOf(tag)+'）':''));$('notesProjectSelect').value=noteProject;syncNoteControls();}
 function fillCategorySelect(select){select.replaceChildren(...[['',W.UNCATEGORIZED+'（分類は後からでも可）']].concat(siteCategories.map(n=>[n,n])).map(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;}));}
 const categoryEditor=W.createCategoryEditor({panel:$('categoryPanel'),toggle:$('categoryEdit'),db:()=>db,siteProjects:()=>siteProjects,categories:()=>siteCategories,projects:()=>getNoteProjects(),canWrite:()=>!!db&&siteProjectsReady&&!!auth.currentUser&&!auth.currentUser.isAnonymous&&ALLOWED_EMAILS.includes(auth.currentUser.email),saved:()=>toast('分類を保存しました')});
 function renderNoteHistory(force=false){

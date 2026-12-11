@@ -172,3 +172,21 @@ test('分類: groups put 未分類 first, and saving renames, deletes and reorde
  assert.equal(rtdb.read('siteProjects/a/category'),'制作サイト');assert.equal(rtdb.read('siteProjects/c/category'),'制作サイト');
  assert.equal(rtdb.read('siteProjects/b/category'),'');
 });
+
+test('一覧のバッジ: same text gets the same color, fixed colors stay, and renaming to an old alias name is refused with a message',()=>{
+ const {W}=fixture();
+ const p=(name,maintBadge,removed=false)=>({id:W.projectKey(name),name,maintBadge,removed,_raw:{name}});
+ const sites=[p('A','第3金/月'),p('B','第3金/月'),p('C','2・8月/半年'),p('D','保守なし'),p('E','不定期'),p('F','毎月末',true)];
+ const colors=W.badgeColors(sites);
+ assert.equal(colors.get('第3金/月'),colors.get('第3金/月'));
+ assert.notEqual(colors.get('第3金/月'),colors.get('2・8月/半年'));
+ assert.equal(colors.get('保守なし'),W.BADGE_FIXED['保守なし']);
+ assert.equal(colors.get('不定期'),W.BADGE_FIXED['不定期']);
+ assert.equal(colors.has('毎月末'),false);
+ assert.equal(W.projectBadge('A',sites),'第3金/月');
+ assert.equal(W.projectBadge('F',sites),'');
+ assert.match(W.renameError('買取サファリ','チケット買取',['チケット買取']),/旧名/);
+ assert.equal(W.renameError('チケット買取','チケット買取',['チケット買取']),null);
+ assert.equal(W.renameError('ジムセレ','新案件',['ジムセレ','新案件']),'その名前の案件はすでにあります。');
+ assert.equal(W.renameError('ジムセレ2','ジムセレ',['ジムセレ']),'');
+});

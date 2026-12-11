@@ -80,9 +80,9 @@
     if(renameBusy||states.siteMemos!=='ready'||!authReady)return;
     const raw=$('renameProjectInput').value.trim();
     if(!raw){$('renameProjectError').textContent='新しい案件名を入力してください。';$('renameProjectError').hidden=false;return;}
-    const newTag=W.canonicalProject(raw);
-    if(newTag===currentProject){closeRename();return;}
-    if(visibleProjects().includes(newTag)){$('renameProjectError').textContent='その名前の案件はすでにあります。';$('renameProjectError').hidden=false;return;}
+    const newTag=W.canonicalProject(raw),problem=W.renameError(raw,currentProject,visibleProjects());
+    if(problem===null){closeRename();return;}
+    if(problem){$('renameProjectError').textContent=problem;$('renameProjectError').hidden=false;return;}
     const oldTag=currentProject;renameBusy=true;status();$('renameProjectError').hidden=true;
     try{
       await W.renameProject(db,records.siteMemos,oldTag,newTag);
@@ -160,11 +160,11 @@
     // for a fixed number of days — a triangle at the row's left edge since the
     // list is too narrow for badge text without wrapping.
     const isNew=tag=>{const latest=activity.get(tag);return !!latest&&latest!==seenActivity[tag];};
-    const countLabel=tag=>states.siteMemos==='ready'?records.siteMemos.filter(n=>n.projectTag===tag).length+'件':'—';
-    const projectButton=tag=>{const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew(tag)?' pinned':'');if(isNew(tag))b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===currentProject));b.innerHTML='<span class="project-name">'+E(W.labelTag(tag))+'</span><span class="project-count">'+countLabel(tag)+'</span>';b.addEventListener('click',()=>chooseProject(tag));return b;};
+    const badges=W.badgeColors(records.siteProjects),badgeOf=tag=>W.projectBadge(tag,records.siteProjects);
+    const projectButton=tag=>{const badge=badgeOf(tag);return W.createProjectButton({label:W.labelTag(tag),pressed:tag===currentProject,unseen:isNew(tag),badge,color:badges.get(badge),onClick:()=>chooseProject(tag)});};
     const groups=W.groupProjects(projects,records.siteProjects,siteCategories);
     W.renderProjectGroups($('projectList'),{groups,current:currentProject,fold:categoryFold,projectButton,hasUnseen:isNew,onToggle:renderProjects});
-    W.renderProjectOptions($('projectSelect'),groups,tag=>W.labelTag(tag)+(states.siteMemos==='ready'?'（'+countLabel(tag)+'）':''));$('projectSelect').value=currentProject;
+    W.renderProjectOptions($('projectSelect'),groups,tag=>W.labelTag(tag)+(badgeOf(tag)?'（'+badgeOf(tag)+'）':''));$('projectSelect').value=currentProject;
   }
   function fillCategorySelect(select){select.replaceChildren(...[['',W.UNCATEGORIZED+'（分類は後からでも可）']].concat(siteCategories.map(n=>[n,n])).map(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;}));}
   const categoryEditor=W.createCategoryEditor({panel:$('categoryPanel'),toggle:$('categoryEdit'),db:()=>db,siteProjects:()=>records.siteProjects,categories:()=>siteCategories,projects:()=>W.sortProjects([...new Set(visibleProjects().concat([currentProject]))],projectActivity()),canWrite:()=>authReady&&states.siteProjects==='ready',saved:()=>{}});

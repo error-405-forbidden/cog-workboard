@@ -95,6 +95,16 @@
     return targets.length;
   };
 
+  // Why a rename to `raw` cannot go ahead: null = nothing to change, '' = fine.
+  // An old name in W.TAG_ALIAS is always read as its new name, so it cannot be
+  // chosen as a name (otherwise the form would just close without a change).
+  W.renameError = (raw, current, existing) => {
+    const to = W.canonicalProject(raw);
+    if (W.TAG_ALIAS[raw]) return '「' + raw + '」は「' + to + '」の旧名として自動で読み替えられるため、この名前にはできません。';
+    if (to === current) return null;
+    if (existing.includes(to)) return 'その名前の案件はすでにあります。';
+    return '';
+  };
   // siteProjects: one document per project name that was explicitly added (＋) or
   // deleted, keyed by the encoded name — {name, removed, updatedAt}. The list shown
   // is TAGS + names found in memos/tasks + added names, minus removed names, so a
@@ -102,7 +112,7 @@
   W.projectKey = name => encodeURIComponent(name).replace(/\./g, '%2E');
   // The same document also holds the site's fixed info (URL, server, ...), edited
   // from the サイト情報 pane next to the memos.
-  W.SITE_INFO_FIELDS = ['category', 'url', 'server', 'domain', 'theme', 'contact', 'maintContract', 'maintBy', 'maintFreq', 'maintWhen', 'maintWork', 'note'];
+  W.SITE_INFO_FIELDS = ['category', 'url', 'server', 'domain', 'theme', 'contact', 'maintContract', 'maintBy', 'maintFreq', 'maintBadge', 'maintWhen', 'maintWork', 'note'];
   W.normalizeSiteProject = doc => {
     const raw = doc.data() || {};
     return {...Object.fromEntries(W.SITE_INFO_FIELDS.map(k => [k, String(raw[k] || '')])), _raw:raw, id:doc.id, name:W.canonicalProject(raw.name), removed:raw.removed === true, infoUpdatedAt:String(raw.infoUpdatedAt || '')};
@@ -138,11 +148,45 @@
     const names = raw && raw.names ? Object.values(raw.names) : [];
     return [...new Set(names.map(n => String(n || '').trim()).filter(n => n && n !== W.UNCATEGORIZED))];
   };
-  W.projectCategory = (name, siteProjects, categories) => {
+  // A project's own document first; an old-name document that reads as the same
+  // project (W.TAG_ALIAS) is the fallback.
+  W.projectInfo = (name, siteProjects, key) => {
     const own = siteProjects.find(p => p.id === W.projectKey(name) && !p.removed);
-    const doc = own && own.category ? own : siteProjects.find(p => !p.removed && p.name === name && p.category);
-    const category = doc ? doc.category : '';
+    const doc = own && own[key] ? own : siteProjects.find(p => !p.removed && p.name === name && p[key]);
+    return doc ? String(doc[key]).trim() : '';
+  };
+  W.projectCategory = (name, siteProjects, categories) => {
+    const category = W.projectInfo(name, siteProjects, 'category');
     return categories.includes(category) ? category : W.UNCATEGORIZED;
+  };
+  // 一覧のバッジ（保守の時期を短く。例：第2金/月）. The same text always gets the
+  // same color, so sites maintained on the same day are easy to spot. 保守なし and
+  // 不定期 have fixed colors; the others take a slot from the label's hash, moving
+  // to the next free slot on a clash. All colors keep white text readable.
+  W.BADGE_FIXED = {'保守なし':'#dc2626', '不定期':'#64748b'};
+  W.BADGE_PALETTE = ['#c2410c', '#7c3aed', '#1d4ed8', '#0f766e', '#a16207', '#be185d', '#15803d', '#57534e', '#0369a1', '#4338ca', '#a21caf'];
+  W.projectBadge = (name, siteProjects) => W.projectInfo(name, siteProjects, 'maintBadge');
+  W.badgeColors = siteProjects => {
+    const colors = new Map(Object.entries(W.BADGE_FIXED)), used = new Set(), n = W.BADGE_PALETTE.length;
+    const labels = [...new Set(siteProjects.filter(p => !p.removed && p.maintBadge).map(p => String(p.maintBadge).trim()))].filter(l => l && !colors.has(l)).sort();
+    for (const label of labels) {
+      let i = [...label].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % n;
+      for (let k = 0; k < n && used.has(i); k++) i = (i + 1) % n;
+      used.add(i); colors.set(label, W.BADGE_PALETTE[i]);
+    }
+    return colors;
+  };
+  // 未確認の更新あり: a circular-arrows mark (left of the name / after a closed group's name).
+  W.UNSEEN_ICON = '<svg class="unseen-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="10"/><path d="M15 9.2A5 5 0 0 0 5.6 7.3M5.4 4.4v2.9h2.9M5 10.8a5 5 0 0 0 9.4 1.9M14.6 15.6v-2.9h-2.9"/></svg>';
+  W.createProjectButton = ({label, pressed, unseen, badge, color, onClick}) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'project-button' + (unseen ? ' pinned' : '');
+    if (unseen) b.title = '未確認の更新あり';
+    b.setAttribute('aria-pressed', String(pressed));
+    b.innerHTML = (unseen ? W.UNSEEN_ICON : '') + '<span class="project-name">' + W.esc(label) + '</span>'
+      + (badge ? '<span class="maint-badge" title="保守：' + W.esc(badge) + '" style="background:' + (color || W.BADGE_PALETTE[0]) + '">' + W.esc(badge) + '</span>' : '');
+    b.addEventListener('click', onClick);
+    return b;
   };
   // [{name, projects}] in the saved order, keeping each group's project order.
   // 未分類 comes first so nothing waiting to be sorted gets overlooked; empty
@@ -197,7 +241,7 @@
       head.type = 'button'; head.className = 'project-group-head' + (!open && unseen ? ' pinned' : '');
       head.setAttribute('aria-expanded', String(open));
       if (!open && unseen) head.title = '未確認の更新あり';
-      head.innerHTML = '<span class="project-group-caret" aria-hidden="true"></span><span class="project-group-name">' + W.esc(group.name) + '</span><span class="project-group-count">' + group.projects.length + '</span>';
+      head.innerHTML = '<span class="project-group-caret" aria-hidden="true"></span><span class="project-group-name">' + W.esc(group.name) + '</span>' + (!open && unseen ? W.UNSEEN_ICON : '');
       head.addEventListener('click', () => { fold.set(group.name, !open); onToggle(); });
       const body = document.createElement('div');
       body.className = 'project-group-body'; body.hidden = !open;

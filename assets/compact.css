@@ -62,13 +62,16 @@ dialog .sheet-foot{padding:10px 16px}
    an emoji. */
 .pin-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);padding:2px 8px 2px 7px;border-radius:99px;white-space:nowrap;vertical-align:middle}
 .pin-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0}
-/* The project list is too narrow for badge text (it wrapped the row onto two
-   lines) — a fresh addition there is flagged with a → at the row's left edge
-   instead, so nothing reflows. A real arrow glyph, not a tiny CSS wedge, so
-   it actually reads as a flag pointing at the row. */
-.project-button{position:relative}
-.project-button.pinned::before{content:'→';position:absolute;left:-2px;top:50%;transform:translateY(-50%);font-size:18px;font-weight:900;line-height:1;color:var(--accent)}
-.project-button.pinned .project-name{margin-left:20px}
+/* Project rows: [update mark] name [maintenance badge]. The mark sits at the
+   row's left edge so a fresh update is visible without opening the project. */
+.project-button{position:relative;justify-content:flex-start;gap:8px}
+.project-button .project-name{flex:1;min-width:0}
+/* 未確認の更新あり＝丸い更新マーク（名前の左／閉じた分類は見出しの右） */
+.unseen-icon{flex:0 0 auto;width:18px;height:18px}
+.unseen-icon circle{fill:var(--accent)}
+.unseen-icon path{fill:none;stroke:var(--surface);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* 保守の時期バッジ（同じ時期は同じ色。色は W.badgeColors） */
+.maint-badge{flex:0 0 auto;max-width:9.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:6px;color:#fff;font-size:11px;font-weight:700;line-height:1.3;letter-spacing:.02em}
 /* Edit/comment/delete triggers sit next to the name they act on, not in a
    separate row below the content — matches .note-actions button styling but
    inline, right-aligned, with no top margin of its own. */
@@ -223,7 +226,7 @@ dialog .sheet-foot{padding:10px 16px}
 .login-checking{display:none;font-size:14px;color:var(--muted);margin-top:20px}.login-screen.checking .login-checking{display:block}.login-screen.checking .google-btn{display:none}
 /* 分類ごとに折りたたむ案件リスト。見出しは小さめの大文字ラベル風、中身は細い
    縦線でつないで「どの分類の中か」が分かるようにする。閉じた分類に未確認の
-   更新があるときは見出しにも → を出し、折りたたんでも見落とさない。 */
+   更新があるときは見出しにも更新マークを出し、折りたたんでも見落とさない。 */
 .notes-projects-tools{display:inline-flex;align-items:center;gap:8px}
 .notes-projects-head .category-edit-btn{font-size:11px;font-weight:700;line-height:1;letter-spacing:.06em;padding:5px 9px;border:1px solid var(--line);border-radius:99px;color:var(--muted);background:transparent;cursor:pointer}
 .notes-projects-head .category-edit-btn:hover,.notes-projects-head .category-edit-btn[aria-expanded=true]{color:var(--accent);border-color:var(--accent)}
@@ -233,10 +236,7 @@ dialog .sheet-foot{padding:10px 16px}
 .project-group-caret{flex:0 0 auto;width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform 150ms ease}
 .project-group-head[aria-expanded=true] .project-group-caret{transform:rotate(90deg)}
 .project-group-name{flex:1;min-width:0;overflow-wrap:anywhere}
-.project-group-count{flex:0 0 auto;min-width:22px;padding:2px 7px;border-radius:99px;background:var(--soft);font-size:11px;text-align:center;font-variant-numeric:tabular-nums}
-.project-group-head.pinned .project-group-name::after{content:'→';margin-left:6px;color:var(--accent);font-weight:900}
 .project-group.uncategorized .project-group-head{color:var(--amber)}
-.project-group.uncategorized .project-group-count{background:var(--amber-soft)}
 .project-group-body{display:flex;flex-direction:column;gap:2px;margin:0 0 6px 10px;padding-left:6px;border-left:1px solid var(--line)}
 .project-group-body .project-button{min-height:36px;padding:7px 10px;font-size:13px}
 /* 分類の編集パネル（案件リストの幅＝約220pxに収まるよう、名前の入力欄を1行
