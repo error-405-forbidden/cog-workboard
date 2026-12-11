@@ -156,3 +156,19 @@ test('editing a memo or a project\'s サイト情報 moves that project up the l
  const info=[{name:'その他',removed:false,infoUpdatedAt:'2099-01-01T00:00:00Z'}];
  assert.equal(W.sortProjects(['買取サファリ','ジムセレ','その他'],W.projectActivity(notes,[],info))[0],'その他');
 });
+test('分類: groups put 未分類 first, and saving renames, deletes and reorders categories with their projects',async()=>{
+ const {W,db,rtdb}=fixture();
+ rtdb.external('siteProjects',{a:{name:'COG公式',category:'制作'},b:{name:'リセチケット',category:'金融'},c:{name:'ルアナ',category:'制作'},d:{name:'物販'}});
+ rtdb.external('layout/siteCategories',{names:['制作','金融']});
+ const projects=()=>Object.entries(rtdb.read('siteProjects')).map(([id,value])=>W.normalizeSiteProject({id,data:()=>value}));
+ const fix=list=>list.map(p=>({...p,id:W.projectKey(p.name)}));
+ const categories=W.normalizeCategories(rtdb.read('layout/siteCategories'));
+ const groups=W.groupProjects(['リセチケット','COG公式','物販','ルアナ'],fix(projects()),categories);
+ assert.equal(JSON.stringify(groups.map(g=>[g.name,g.projects.join()])),JSON.stringify([['未分類','物販'],['制作','COG公式,ルアナ'],['金融','リセチケット']]));
+ assert.equal(W.categoryRowsError([{from:'制作',to:'制作'},{from:null,to:'制作'}]),'同じ名前の分類があります。');
+ assert.equal(W.categoryRowsError([{from:null,to:'未分類'}]),'「未分類」は分類名に使えません。');
+ await W.saveCategories(db,projects(),categories,[{from:null,to:'和田さん対応'},{from:'制作',to:'制作サイト'}]);
+ assert.equal(W.normalizeCategories(rtdb.read('layout/siteCategories')).join(),'和田さん対応,制作サイト');
+ assert.equal(rtdb.read('siteProjects/a/category'),'制作サイト');assert.equal(rtdb.read('siteProjects/c/category'),'制作サイト');
+ assert.equal(rtdb.read('siteProjects/b/category'),'');
+});

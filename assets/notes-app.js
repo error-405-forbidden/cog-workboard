@@ -11,6 +11,8 @@
   let currentView='notes', currentProject='ジムセレ', currentStaffId=null, authReady=false, activeUid=null, generation=0, signingIn=false, adding=false, staffLogOrder='newest', currentProjectPicked=false;
   let noteBusy=false, noteComposeOpen=false, renameOpen=false, renameBusy=false, addProjectOpen=false, projectBusy=false;
   const projectDeleteArm=W.createDeleteArm(()=>syncDeleteProject());
+  // 分類 (shared list at layout/siteCategories) and which groups are open (per browser).
+  let siteCategories=[];const categoryFold=W.createFoldState();
   let ui, unbindHistory, unbindSiteInfo, unbindStaff, unbindStaffLog;
   // "Unseen" project tracking (per-browser, shared with index.html via the same
   // localStorage key/origin): a project stays flagged until you actually open it,
@@ -27,7 +29,7 @@
   function projectActivity(){return W.projectActivity(records.siteMemos,records.siteMemoComments,records.siteProjects);}
   function createUI(){
     if(unbindHistory)unbindHistory();if(unbindSiteInfo)unbindSiteInfo();if(unbindStaff)unbindStaff();if(unbindStaffLog)unbindStaffLog();if(ui)ui.dispose();
-    ui=W.createRecordsUI({db:()=>db,records:key=>records[key],loaded:key=>states[key]==='ready',error:key=>states[key]==='error',canWrite:key=>authReady&&states[key]==='ready',render:force=>{if(currentView==='notes')renderHistory(force);else renderStaff(force);}});
+    ui=W.createRecordsUI({db:()=>db,records:key=>records[key],loaded:key=>states[key]==='ready',error:key=>states[key]==='error',canWrite:key=>authReady&&states[key]==='ready',categories:()=>siteCategories,render:force=>{if(currentView==='notes')renderHistory(force);else renderStaff(force);}});
     unbindHistory=ui.bind($('history'));unbindSiteInfo=ui.bind($('siteInfo'));unbindStaff=ui.bind($('staffDetail'));unbindStaffLog=ui.bind($('staffLogPane'));
   }
   function status(){
@@ -45,7 +47,7 @@
     $('renameProjectBtn').disabled=!authReady||states.siteMemos!=='ready';
     $('renameProjectSave').disabled=!authReady||renameBusy||states.siteMemos!=='ready';
     const projectsReady=authReady&&states.siteMemos==='ready'&&states.siteMemoComments==='ready'&&states.siteProjects==='ready';
-    $('projectAdd').disabled=!projectsReady||projectBusy;$('projectAddMobile').disabled=$('projectAdd').disabled;$('addProjectSave').disabled=!projectsReady||projectBusy;
+    $('projectAdd').disabled=!projectsReady||projectBusy;$('projectAddMobile').disabled=$('projectAdd').disabled;$('categoryEdit').disabled=!projectsReady;$('addProjectSave').disabled=!projectsReady||projectBusy;
     $('deleteProjectBtn').disabled=!projectsReady||projectBusy;
   }
   function syncDeleteProject(){
@@ -92,7 +94,7 @@
   function closeAddProject(){addProjectOpen=false;$('addProjectForm').hidden=true;$('addProjectError').hidden=true;}
   function toggleAddProject(){
     addProjectOpen=!addProjectOpen;$('addProjectForm').hidden=!addProjectOpen;$('addProjectError').hidden=true;
-    if(addProjectOpen){closeRename();$('addProjectInput').value='';$('addProjectInput').focus();}
+    if(addProjectOpen){closeRename();$('addProjectInput').value='';fillCategorySelect($('addProjectCategory'));$('addProjectInput').focus();}
   }
   $('projectAdd').addEventListener('click',toggleAddProject);$('projectAddMobile').addEventListener('click',toggleAddProject);
   $('addProjectCancel').addEventListener('click',closeAddProject);
@@ -103,7 +105,8 @@
     const tag=W.canonicalProject(raw);
     if(visibleProjects().includes(tag)){$('addProjectError').textContent='その名前の案件はすでにあります。';$('addProjectError').hidden=false;return;}
     projectBusy=true;status();$('addProjectError').hidden=true;
-    try{await W.setProjectRemoved(db,tag,false);closeAddProject();chooseProject(tag);}
+    const category=$('addProjectCategory').value;
+    try{await W.setProjectRemoved(db,tag,false);if(category)await W.setProjectCategory(db,tag,category);closeAddProject();chooseProject(tag);}
     catch(err){$('addProjectError').textContent='追加できませんでした。もう一度お試しください。';$('addProjectError').hidden=false;}
     finally{projectBusy=false;status();}
   }
@@ -153,17 +156,18 @@
     // one is actually most relevant (top of the recency sort) instead of always
     // ジムセレ — otherwise the sort order and the default selection disagree.
     if(!currentProjectPicked&&states.siteMemos==='ready'&&projects.length){currentProject=projects[0];currentProjectPicked=true;}
-    $('projectList').replaceChildren();$('projectSelect').replaceChildren();
-    projects.forEach(tag=>{
-      const count=records.siteMemos.filter(n=>n.projectTag===tag).length;
-      // Stays flagged until you open the project (markSeen in renderHistory), not
-      // for a fixed number of days — a triangle at the row's left edge since the
-      // list is too narrow for badge text without wrapping.
-      const latest=activity.get(tag),isNew=!!latest&&latest!==seenActivity[tag];
-      const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew?' pinned':'');if(isNew)b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===currentProject));b.innerHTML='<span class="project-name">'+E(W.labelTag(tag))+'</span><span class="project-count">'+(states.siteMemos==='ready'?count+'件':'—')+'</span>';b.addEventListener('click',()=>chooseProject(tag));$('projectList').append(b);
-      const opt=document.createElement('option');opt.value=tag;opt.textContent=W.labelTag(tag)+(states.siteMemos==='ready'?'（'+count+'件）':'');$('projectSelect').append(opt);
-    });$('projectSelect').value=currentProject;
+    // Stays flagged until you open the project (markSeen in renderHistory), not
+    // for a fixed number of days — a triangle at the row's left edge since the
+    // list is too narrow for badge text without wrapping.
+    const isNew=tag=>{const latest=activity.get(tag);return !!latest&&latest!==seenActivity[tag];};
+    const countLabel=tag=>states.siteMemos==='ready'?records.siteMemos.filter(n=>n.projectTag===tag).length+'件':'—';
+    const projectButton=tag=>{const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew(tag)?' pinned':'');if(isNew(tag))b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===currentProject));b.innerHTML='<span class="project-name">'+E(W.labelTag(tag))+'</span><span class="project-count">'+countLabel(tag)+'</span>';b.addEventListener('click',()=>chooseProject(tag));return b;};
+    const groups=W.groupProjects(projects,records.siteProjects,siteCategories);
+    W.renderProjectGroups($('projectList'),{groups,current:currentProject,fold:categoryFold,projectButton,hasUnseen:isNew,onToggle:renderProjects});
+    W.renderProjectOptions($('projectSelect'),groups,tag=>W.labelTag(tag)+(states.siteMemos==='ready'?'（'+countLabel(tag)+'）':''));$('projectSelect').value=currentProject;
   }
+  function fillCategorySelect(select){select.replaceChildren(...[['',W.UNCATEGORIZED+'（分類は後からでも可）']].concat(siteCategories.map(n=>[n,n])).map(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;}));}
+  const categoryEditor=W.createCategoryEditor({panel:$('categoryPanel'),toggle:$('categoryEdit'),db:()=>db,siteProjects:()=>records.siteProjects,categories:()=>siteCategories,projects:()=>W.sortProjects([...new Set(visibleProjects().concat([currentProject]))],projectActivity()),canWrite:()=>authReady&&states.siteProjects==='ready',saved:()=>{}});
   $('projectSelect').addEventListener('change',e=>chooseProject(e.target.value));
   $('noteSort').addEventListener('change',()=>renderHistory());
   function renderHistory(force=false){
@@ -234,14 +238,16 @@
   }
   $('staffDetail').addEventListener('change',e=>{if(e.target.id==='staffNextDate')void saveStaffNextDate(e.target.dataset.id,e.target.value);});
   $('staffDetail').addEventListener('click',e=>{const b=e.target.closest('[data-next-clear]');if(b&&!b.disabled)void saveStaffNextDate(b.dataset.nextClear,'');});
-  function stopData(){layout.disconnect();generation++;disposers.splice(0).forEach(stop=>stop());dateTimers.forEach(clearTimeout);dateTimers.clear();dateState.clear();adding=false;}
+  function stopData(){layout.disconnect();categoryEditor.close();siteCategories=[];generation++;disposers.splice(0).forEach(stop=>stop());dateTimers.forEach(clearTimeout);dateTimers.clear();dateState.clear();adding=false;}
   function connectData(){
     stopData();const session=generation;layout.connect(db);
     const normalizers={siteMemos:W.normalizeMemo,siteMemoComments:doc=>W.normalizeComment(doc,'memoId'),siteProjects:W.normalizeSiteProject,staffProfiles:W.normalizeStaff,staffNotes:doc=>W.normalizeComment(doc,'staffId')};
     collections.forEach(key=>{
       states[key]='loading';let timer=setTimeout(()=>{if(session===generation){states[key]='error';status();}},12000);disposers.push(()=>clearTimeout(timer));
       disposers.push(db.collection(key).onSnapshot(snap=>{if(session!==generation)return;clearTimeout(timer);records[key]=snap.docs.map(normalizers[key]);states[key]='ready';status();if(currentView==='notes')render();else renderStaff();},()=>{if(session!==generation)return;clearTimeout(timer);states[key]='error';status();if(currentView==='notes')renderHistory();else renderStaff();}));
-    });status();
+    });
+    disposers.push(db.collection('layout').onSnapshot(snap=>{if(session!==generation)return;const d=snap.docs.find(x=>x.id==='siteCategories');siteCategories=W.normalizeCategories(d&&d.data());if(currentView==='notes')render();},()=>{}));
+    status();
   }
   createUI();
   const stopAuth=auth.onAuthStateChanged(user=>{

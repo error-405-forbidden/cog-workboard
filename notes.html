@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="assets/notes.css?v=20261005b">
 <link rel="stylesheet" href="assets/records.css?v=20261005b">
 <link rel="stylesheet" href="assets/dashboard.css?v=20261005b">
-<link rel="stylesheet" href="assets/compact.css?v=20261005b">
+<link rel="stylesheet" href="assets/compact.css?v=20261211a">
 </head>
 <body>
 <div class="shell">
@@ -38,6 +38,8 @@
   <div class="rename-project" id="addProjectForm" hidden>
    <label for="addProjectInput" class="sr-only">追加する案件名</label>
    <input type="text" id="addProjectInput" maxlength="60" placeholder="追加する案件名">
+   <label for="addProjectCategory" class="sr-only">分類</label>
+   <select id="addProjectCategory"></select>
    <button type="button" class="btn primary" id="addProjectSave">追加</button>
    <button type="button" class="link-btn" id="addProjectCancel">キャンセル</button>
    <p class="form-error" id="addProjectError" role="alert" hidden></p>
@@ -63,7 +65,8 @@
  <div class="lay-root" id="siteColumns" data-layout="notes" data-widths="220px|0.8fr|2fr">
 <div class="lay-box lay-hide-mobile" data-box="list" data-col="0" data-title="サイト・案件">
  <div class="notes-projects">
-  <div class="notes-projects-head"><h3>案件</h3><button type="button" id="projectAdd" title="案件を追加">＋</button></div>
+  <div class="notes-projects-head"><h3>案件</h3><span class="notes-projects-tools"><button type="button" class="category-edit-btn" id="categoryEdit" title="分類を編集" aria-expanded="false" aria-controls="categoryPanel">分類</button><button type="button" id="projectAdd" title="案件を追加">＋</button></span></div>
+  <div class="category-editor" id="categoryPanel" hidden></div>
   <div class="project-list" id="projectList"></div>
  </div>
 </div>
@@ -115,9 +118,9 @@
 
 </div>
 <script src="assets/firebase-config.js?v=20261005b"></script>
-<script src="assets/workboard-core.js?v=20261211a"></script>
-<script src="assets/records-ui.js?v=20261211a"></script>
+<script src="assets/workboard-core.js?v=20261211b"></script>
+<script src="assets/records-ui.js?v=20261211b"></script>
 <script src="assets/layout.js?v=20261005b"></script>
-<script src="assets/notes-app.js?v=20261126a"></script>
+<script src="assets/notes-app.js?v=20261211a"></script>
 </body>
 </html>

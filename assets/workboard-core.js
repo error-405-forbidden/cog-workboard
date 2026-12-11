@@ -102,7 +102,7 @@
   W.projectKey = name => encodeURIComponent(name).replace(/\./g, '%2E');
   // The same document also holds the site's fixed info (URL, server, ...), edited
   // from the サイト情報 pane next to the memos.
-  W.SITE_INFO_FIELDS = ['url', 'server', 'domain', 'theme', 'contact', 'maintContract', 'maintBy', 'maintFreq', 'maintWhen', 'maintWork', 'note'];
+  W.SITE_INFO_FIELDS = ['category', 'url', 'server', 'domain', 'theme', 'contact', 'maintContract', 'maintBy', 'maintFreq', 'maintWhen', 'maintWork', 'note'];
   W.normalizeSiteProject = doc => {
     const raw = doc.data() || {};
     return {...Object.fromEntries(W.SITE_INFO_FIELDS.map(k => [k, String(raw[k] || '')])), _raw:raw, id:doc.id, name:W.canonicalProject(raw.name), removed:raw.removed === true, infoUpdatedAt:String(raw.infoUpdatedAt || '')};
@@ -126,6 +126,94 @@
     for (const m of targets) await db.doc('siteMemos/' + m.id).delete();
     await W.setProjectRemoved(db, name, true, true);
     return targets.length;
+  };
+
+  // 分類: the project list is folded by category. The ordered list of names is
+  // shared by everyone at layout/siteCategories = {names:[...]} (the layout node
+  // already has the right rules); each project keeps its own siteProjects.category.
+  // A project with no category, or one whose category was deleted, is 未分類.
+  W.UNCATEGORIZED = '未分類';
+  W.CATEGORY_DOC = 'layout/siteCategories';
+  W.normalizeCategories = raw => {
+    const names = raw && raw.names ? Object.values(raw.names) : [];
+    return [...new Set(names.map(n => String(n || '').trim()).filter(n => n && n !== W.UNCATEGORIZED))];
+  };
+  W.projectCategory = (name, siteProjects, categories) => {
+    const own = siteProjects.find(p => p.id === W.projectKey(name) && !p.removed);
+    const doc = own && own.category ? own : siteProjects.find(p => !p.removed && p.name === name && p.category);
+    const category = doc ? doc.category : '';
+    return categories.includes(category) ? category : W.UNCATEGORIZED;
+  };
+  // [{name, projects}] in the saved order, keeping each group's project order.
+  // 未分類 comes first so nothing waiting to be sorted gets overlooked; empty
+  // groups are left out.
+  W.groupProjects = (projects, siteProjects, categories) => {
+    const groups = new Map([W.UNCATEGORIZED].concat(categories).map(n => [n, []]));
+    for (const name of projects) groups.get(W.projectCategory(name, siteProjects, categories)).push(name);
+    return [...groups].filter(([, list]) => list.length).map(([name, list]) => ({name, projects:list}));
+  };
+  W.setProjectCategory = (db, name, category) =>
+    db.doc('siteProjects/' + W.projectKey(name)).update({name, category:category || ''});
+  // rows: the edited list, [{from, to}] — from is the saved name (null for a new
+  // one). Saved names missing from rows were deleted. Projects follow a rename and
+  // drop to 未分類 when their category is deleted; the list itself is saved last.
+  W.saveCategories = async (db, siteProjects, saved, rows) => {
+    const renamed = new Map(rows.filter(r => r.from && r.from !== r.to).map(r => [r.from, r.to]));
+    const kept = new Set(rows.map(r => r.from).filter(Boolean));
+    for (const p of siteProjects) {
+      if (p.removed || !p.category) continue;
+      if (renamed.has(p.category)) await db.doc('siteProjects/' + p.id).update({category:renamed.get(p.category)});
+      else if (saved.includes(p.category) && !kept.has(p.category)) await db.doc('siteProjects/' + p.id).update({category:''});
+    }
+    await db.doc(W.CATEGORY_DOC).update({names:rows.map(r => r.to), updatedAt:new Date().toISOString()});
+  };
+  // Problems that block saving the edited list, or '' when it is fine.
+  W.categoryRowsError = rows => {
+    const names = rows.map(r => r.to);
+    if (names.some(n => !n)) return '分類名が空欄のものがあります。';
+    if (names.includes(W.UNCATEGORIZED)) return '「' + W.UNCATEGORIZED + '」は分類名に使えません。';
+    if (new Set(names).size !== names.length) return '同じ名前の分類があります。';
+    return '';
+  };
+  // Which groups are open is remembered per browser. Until a group has been
+  // toggled, it opens only when it holds the selected project or is 未分類.
+  W.createFoldState = (storageKey = 'wb_category_open') => {
+    let open = {};
+    try { open = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { open = {}; }
+    return {
+      isOpen:(group, current) => group.name in open ? open[group.name] : group.name === W.UNCATEGORIZED || group.projects.includes(current),
+      set:(name, value) => { open[name] = value; try { localStorage.setItem(storageKey, JSON.stringify(open)); } catch (e) {} }
+    };
+  };
+  // Draws the folded list into `list`. projectButton(tag) builds one project's
+  // button, hasUnseen(tag) flags a closed group that hides an unread update.
+  W.renderProjectGroups = (list, {groups, current, fold, projectButton, hasUnseen, onToggle}) => {
+    list.replaceChildren();
+    for (const group of groups) {
+      const open = fold.isOpen(group, current), unseen = group.projects.some(hasUnseen);
+      const section = document.createElement('section');
+      section.className = 'project-group' + (group.name === W.UNCATEGORIZED ? ' uncategorized' : '');
+      const head = document.createElement('button');
+      head.type = 'button'; head.className = 'project-group-head' + (!open && unseen ? ' pinned' : '');
+      head.setAttribute('aria-expanded', String(open));
+      if (!open && unseen) head.title = '未確認の更新あり';
+      head.innerHTML = '<span class="project-group-caret" aria-hidden="true"></span><span class="project-group-name">' + W.esc(group.name) + '</span><span class="project-group-count">' + group.projects.length + '</span>';
+      head.addEventListener('click', () => { fold.set(group.name, !open); onToggle(); });
+      const body = document.createElement('div');
+      body.className = 'project-group-body'; body.hidden = !open;
+      for (const tag of group.projects) body.append(projectButton(tag));
+      section.append(head, body);
+      list.append(section);
+    }
+  };
+  // The mobile picker gets the same grouping as <optgroup>s.
+  W.renderProjectOptions = (select, groups, label) => {
+    select.replaceChildren();
+    for (const group of groups) {
+      const optgroup = document.createElement('optgroup'); optgroup.label = group.name;
+      for (const tag of group.projects) { const o = document.createElement('option'); o.value = tag; o.textContent = label(tag); optgroup.append(o); }
+      select.append(optgroup);
+    }
   };
 
   // The only RTDB adapter. Both pages use the same collection/document interface.

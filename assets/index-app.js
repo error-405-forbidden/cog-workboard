@@ -234,9 +234,11 @@ const noteCreatedDay=W.createdDay;
 const normalizeNote=W.normalizeMemo;
 let siteMemoComments=[],commentsReady=false,commentsFailed=false,commentsUnsubscribe=null,commentsTimer=null;
 let siteProjects=[],siteProjectsReady=false,siteProjectsUnsubscribe=null,addProjectOpen=false,projectBusy=false;
+// 分類 (shared list at layout/siteCategories) and which groups are open (per browser).
+let siteCategories=[],categoriesUnsubscribe=null;const categoryFold=W.createFoldState();
 const projectDeleteArm=W.createDeleteArm(()=>syncDeleteProject());
 let notesUI=null,notesUnbind=null,siteInfoUnbind=null;
-function resetNotesUI(){if(notesUnbind)notesUnbind();if(siteInfoUnbind)siteInfoUnbind();if(notesUI)notesUI.dispose();notesUI=W.createRecordsUI({db:()=>fsdb,records:key=>key==='siteMemos'?siteNotes:key==='siteProjects'?siteProjects:siteMemoComments,loaded:key=>key==='siteMemos'?notesHasData:key==='siteProjects'?siteProjectsReady:commentsReady,error:key=>key==='siteMemoComments'&&commentsFailed,canWrite:key=>!!auth.currentUser&&!auth.currentUser.isAnonymous&&ALLOWED_EMAILS.includes(auth.currentUser.email)&&(key==='siteMemos'?notesReady:key==='siteProjects'?siteProjectsReady:commentsReady),author:()=>me,render:force=>renderNoteHistory(force)});notesUnbind=notesUI.bind($('noteHistory'));siteInfoUnbind=notesUI.bind($('siteInfo'));}
+function resetNotesUI(){if(notesUnbind)notesUnbind();if(siteInfoUnbind)siteInfoUnbind();if(notesUI)notesUI.dispose();notesUI=W.createRecordsUI({db:()=>fsdb,records:key=>key==='siteMemos'?siteNotes:key==='siteProjects'?siteProjects:siteMemoComments,loaded:key=>key==='siteMemos'?notesHasData:key==='siteProjects'?siteProjectsReady:commentsReady,error:key=>key==='siteMemoComments'&&commentsFailed,canWrite:key=>!!auth.currentUser&&!auth.currentUser.isAnonymous&&ALLOWED_EMAILS.includes(auth.currentUser.email)&&(key==='siteMemos'?notesReady:key==='siteProjects'?siteProjectsReady:commentsReady),author:()=>me,categories:()=>siteCategories,render:force=>renderNoteHistory(force)});notesUnbind=notesUI.bind($('noteHistory'));siteInfoUnbind=notesUI.bind($('siteInfo'));}
 
 function projectActivity(){return W.projectActivity(siteNotes,siteMemoComments,siteProjects);}
 // Project list = built-in TAGS + task tags + memo tags + names added via 「＋」,
@@ -245,7 +247,7 @@ function visibleNoteProjects(){return W.visibleProjects(TAGS.concat(tasks.flatMa
 function getNoteProjects(){return W.sortProjects([...new Set(visibleNoteProjects().concat([noteProject]))],projectActivity());}
 function projectNotes(project,order){return W.sortMemos(siteNotes.filter(n=>n.projectTag===canonicalProject(project)),order);}
 function syncNoteControls(){$('noteSubmit').disabled=!notesReady||noteBusy||!me;$('noteTitle').disabled=noteBusy;$('noteText').disabled=noteBusy;$('noteDate').disabled=noteBusy;$('notesProjectSelect').disabled=noteBusy;$('notesProjects').querySelectorAll('button').forEach(b=>b.disabled=noteBusy);$('noteSubmit').textContent=noteBusy?'保存中…':'この案件に追記';$('renameProjectBtn').disabled=!notesReady;$('renameProjectSave').disabled=!notesReady||renameBusy;
- const projectsReady=notesReady&&commentsReady&&siteProjectsReady;$('projectAdd').disabled=!projectsReady||projectBusy;$('projectAddMobile').disabled=$('projectAdd').disabled;$('addProjectSave').disabled=!projectsReady||projectBusy;$('deleteProjectBtn').disabled=!projectsReady||projectBusy||noteBusy;}
+ const projectsReady=notesReady&&commentsReady&&siteProjectsReady;$('projectAdd').disabled=!projectsReady||projectBusy;$('projectAddMobile').disabled=$('projectAdd').disabled;$('categoryEdit').disabled=!projectsReady;$('addProjectSave').disabled=!projectsReady||projectBusy;$('deleteProjectBtn').disabled=!projectsReady||projectBusy||noteBusy;}
 function syncDeleteProject(){const armed=projectDeleteArm.isArmed(noteProject),count=siteNotes.filter(n=>n.projectTag===noteProject).length;$('deleteProjectBtn').classList.toggle('armed',armed);$('deleteProjectBtn').textContent=projectBusy?'削除中…':armed?'本当に削除？'+(count?'（メモ'+count+'件も消えます）':'')+'もう一度クリック':'案件を削除';}
 let currentView='tasks';
 function showView(view){currentView=view;$('tasksView').hidden=view!=='tasks';$('notesView').hidden=view!=='notes';$('staffView').hidden=view!=='staff';$('showTasks').setAttribute('aria-pressed',String(view==='tasks'));$('showNotes').setAttribute('aria-pressed',String(view==='notes'));$('showStaff').setAttribute('aria-pressed',String(view==='staff'));if(view==='notes')renderNotes();else if(view==='staff')renderStaff();}
@@ -284,7 +286,7 @@ $('renameProjectSave').addEventListener('click',async()=>{
 function closeAddProject(){addProjectOpen=false;$('addProjectForm').hidden=true;$('addProjectError').hidden=true;}
 function toggleAddProject(){
  addProjectOpen=!addProjectOpen;$('addProjectForm').hidden=!addProjectOpen;$('addProjectError').hidden=true;
- if(addProjectOpen){closeRename();$('addProjectInput').value='';$('addProjectInput').focus();}
+ if(addProjectOpen){closeRename();$('addProjectInput').value='';fillCategorySelect($('addProjectCategory'));$('addProjectInput').focus();}
 }
 $('projectAdd').addEventListener('click',toggleAddProject);$('projectAddMobile').addEventListener('click',toggleAddProject);
 $('addProjectCancel').addEventListener('click',closeAddProject);
@@ -295,7 +297,8 @@ async function saveAddProject(){
  const tag=canonicalProject(raw);
  if(visibleNoteProjects().includes(tag)){$('addProjectError').textContent='その名前の案件はすでにあります。';$('addProjectError').hidden=false;return;}
  projectBusy=true;syncNoteControls();$('addProjectError').hidden=true;
- try{await W.setProjectRemoved(db,tag,false);closeAddProject();chooseNoteProject(tag);toast(tag+'を追加しました');}
+ const category=$('addProjectCategory').value;
+ try{await W.setProjectRemoved(db,tag,false);if(category)await W.setProjectCategory(db,tag,category);closeAddProject();chooseNoteProject(tag);toast(tag+'を追加しました');}
  catch(err){$('addProjectError').textContent='追加できませんでした。もう一度お試しください。';$('addProjectError').hidden=false;}
  finally{projectBusy=false;syncNoteControls();}
 }
@@ -327,12 +330,17 @@ function renderNoteProjects(){
  // one is actually most relevant (top of the recency sort) instead of always
  // ジムセレ — otherwise the sort order and the default selection disagree.
  if(!noteProjectPicked&&notesHasData&&projects.length){noteProject=projects[0];noteProjectPicked=true;}
- $('notesProjects').replaceChildren();$('notesProjectSelect').replaceChildren();projects.forEach(tag=>{const count=siteNotes.filter(n=>n.projectTag===tag).length;
  // Stays flagged until you open the project (markSeen in renderNoteHistory), not
  // for a fixed number of days — a triangle at the row's left edge since the list
  // is too narrow for badge text without wrapping.
- const latest=activity.get(tag),isNew=!!latest&&latest!==seenActivity[tag];
- const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew?' pinned':'');if(isNew)b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===noteProject));b.innerHTML='<span class="project-name">'+esc(labelTag(tag))+'</span><span class="project-count">'+(notesHasData?count+'件':'—')+'</span>';b.addEventListener('click',()=>chooseNoteProject(tag));$('notesProjects').append(b);const option=document.createElement('option');option.value=tag;option.textContent=labelTag(tag)+(notesHasData?'（'+count+'件）':'');$('notesProjectSelect').append(option);});$('notesProjectSelect').value=noteProject;syncNoteControls();}
+ const isNew=tag=>{const latest=activity.get(tag);return !!latest&&latest!==seenActivity[tag];};
+ const countLabel=tag=>notesHasData?siteNotes.filter(n=>n.projectTag===tag).length+'件':'—';
+ const projectButton=tag=>{const b=document.createElement('button');b.type='button';b.className='project-button'+(isNew(tag)?' pinned':'');if(isNew(tag))b.title='未確認の更新あり';b.setAttribute('aria-pressed',String(tag===noteProject));b.innerHTML='<span class="project-name">'+esc(labelTag(tag))+'</span><span class="project-count">'+countLabel(tag)+'</span>';b.addEventListener('click',()=>chooseNoteProject(tag));return b;};
+ const groups=W.groupProjects(projects,siteProjects,siteCategories);
+ W.renderProjectGroups($('notesProjects'),{groups,current:noteProject,fold:categoryFold,projectButton,hasUnseen:isNew,onToggle:renderNoteProjects});
+ W.renderProjectOptions($('notesProjectSelect'),groups,tag=>labelTag(tag)+(notesHasData?'（'+countLabel(tag)+'）':''));$('notesProjectSelect').value=noteProject;syncNoteControls();}
+function fillCategorySelect(select){select.replaceChildren(...[['',W.UNCATEGORIZED+'（分類は後からでも可）']].concat(siteCategories.map(n=>[n,n])).map(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;}));}
+const categoryEditor=W.createCategoryEditor({panel:$('categoryPanel'),toggle:$('categoryEdit'),db:()=>db,siteProjects:()=>siteProjects,categories:()=>siteCategories,projects:()=>getNoteProjects(),canWrite:()=>!!db&&siteProjectsReady&&!!auth.currentUser&&!auth.currentUser.isAnonymous&&ALLOWED_EMAILS.includes(auth.currentUser.email),saved:()=>toast('分類を保存しました')});
 function renderNoteHistory(force=false){
  const order=$('noteSort').value;
  const query=$('memoSearch').value;
@@ -362,11 +370,11 @@ function renderNoteHistory(force=false){
 }
 function renderNotes(){renderNoteProjects();$('notesProjectHeading').textContent=labelTag(noteProject);syncDeleteProject();renderNoteHistory();}
 function notesState(state,message){notesReady=state==='ready';$('notesStatus').hidden=notesReady;$('notesStatus').className='notes-status'+(state==='error'?' error':'');$('notesStatusText').textContent=message||'サイトメモを読み込み中…';$('notesRetry').hidden=state!=='error';$('noteHistory').setAttribute('aria-busy',String(state==='loading'));syncNoteControls();}
-function stopNotes(){clearTimeout(commentsTimer);if(commentsUnsubscribe)commentsUnsubscribe();commentsUnsubscribe=null;commentsReady=false;commentsFailed=false;if(siteProjectsUnsubscribe)siteProjectsUnsubscribe();siteProjectsUnsubscribe=null;siteProjectsReady=false;projectDeleteArm.reset();++notesGeneration;clearTimeout(notesTimer);if(typeof notesUnsubscribe==='function'){try{notesUnsubscribe();}catch(e){}}notesUnsubscribe=null;notesState('loading');}
+function stopNotes(){clearTimeout(commentsTimer);if(commentsUnsubscribe)commentsUnsubscribe();commentsUnsubscribe=null;commentsReady=false;commentsFailed=false;if(siteProjectsUnsubscribe)siteProjectsUnsubscribe();siteProjectsUnsubscribe=null;siteProjectsReady=false;if(categoriesUnsubscribe)categoriesUnsubscribe();categoriesUnsubscribe=null;siteCategories=[];categoryEditor.close();projectDeleteArm.reset();++notesGeneration;clearTimeout(notesTimer);if(typeof notesUnsubscribe==='function'){try{notesUnsubscribe();}catch(e){}}notesUnsubscribe=null;notesState('loading');}
 function connectNotes(connection){stopNotes();const generation=notesGeneration;let receivedLive=false;const onError=()=>{if(generation!==notesGeneration)return;receivedLive=true;clearTimeout(notesTimer);notesState('error','サイトメモを読み込めませんでした。表示中の記録が最新でない可能性があります。入力内容は残っています。');};
  notesTimer=setTimeout(()=>{if(generation===notesGeneration)notesState('error','サイトメモの接続に時間がかかっています。接続すると自動で表示します。');},12000);
  function onData(snap,live){if(generation!==notesGeneration||(!live&&receivedLive))return;if(live)receivedLive=true;clearTimeout(notesTimer);siteNotes=snap.docs.map(normalizeNote);notesHasData=true;notesState('ready');renderNotes();}
- try{commentsTimer=setTimeout(()=>{if(generation===notesGeneration){commentsReady=false;commentsFailed=true;renderNoteHistory();}},12000);commentsUnsubscribe=connection.collection('siteMemoComments').onSnapshot(snap=>{if(generation!==notesGeneration)return;clearTimeout(commentsTimer);siteMemoComments=snap.docs.map(d=>W.normalizeComment(d,'memoId'));commentsReady=true;commentsFailed=false;renderNoteHistory();},()=>{if(generation!==notesGeneration)return;clearTimeout(commentsTimer);commentsReady=false;commentsFailed=true;renderNoteHistory();});siteProjectsUnsubscribe=connection.collection('siteProjects').onSnapshot(snap=>{if(generation!==notesGeneration)return;siteProjects=snap.docs.map(W.normalizeSiteProject);siteProjectsReady=true;renderNotes();},()=>{if(generation!==notesGeneration)return;siteProjectsReady=false;syncNoteControls();});const collection=connection.collection('siteMemos');notesUnsubscribe=collection.onSnapshot(snap=>onData(snap,true),onError);collection.get().then(snap=>onData(snap,false)).catch(()=>{});}catch(e){onError();}
+ try{commentsTimer=setTimeout(()=>{if(generation===notesGeneration){commentsReady=false;commentsFailed=true;renderNoteHistory();}},12000);commentsUnsubscribe=connection.collection('siteMemoComments').onSnapshot(snap=>{if(generation!==notesGeneration)return;clearTimeout(commentsTimer);siteMemoComments=snap.docs.map(d=>W.normalizeComment(d,'memoId'));commentsReady=true;commentsFailed=false;renderNoteHistory();},()=>{if(generation!==notesGeneration)return;clearTimeout(commentsTimer);commentsReady=false;commentsFailed=true;renderNoteHistory();});categoriesUnsubscribe=connection.collection('layout').onSnapshot(snap=>{if(generation!==notesGeneration)return;const d=snap.docs.find(x=>x.id==='siteCategories');siteCategories=W.normalizeCategories(d&&d.data());renderNotes();},()=>{});siteProjectsUnsubscribe=connection.collection('siteProjects').onSnapshot(snap=>{if(generation!==notesGeneration)return;siteProjects=snap.docs.map(W.normalizeSiteProject);siteProjectsReady=true;renderNotes();},()=>{if(generation!==notesGeneration)return;siteProjectsReady=false;syncNoteControls();});const collection=connection.collection('siteMemos');notesUnsubscribe=collection.onSnapshot(snap=>onData(snap,true),onError);collection.get().then(snap=>onData(snap,false)).catch(()=>{});}catch(e){onError();}
 }
 $('notesRetry').addEventListener('click',()=>{if(db)connectNotes(db);else boot();});
 $('noteForm').addEventListener('submit',async e=>{

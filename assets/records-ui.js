@@ -4,7 +4,7 @@
   const definitions = {
     memo:{collection:'siteMemos', fields:[{key:'date', type:'date', label:'記録日', row:true}, {key:'author', label:'記入者', fallback:'未設定', row:true}, {key:'title', label:'タイトル（任意）'}, {key:'text', type:'textarea', label:'本文', required:true}], stamp:'updatedAt'},
     staff:{collection:'staffProfiles', fields:[{key:'name', label:'お名前', required:true, className:'staff-name-input'}, {key:'profile', type:'textarea', label:'プロフィール（スキル・稼働時間・レートなど）', showLabel:true, labelClass:'profile-label', className:'profile-input'}, {key:'currentWork', type:'textarea', label:'依頼している内容', showLabel:true}], stamp:'updatedAt'},
-    siteinfo:{collection:'siteProjects', fields:[{key:'url', label:'サイトURL', showLabel:true}, {key:'server', label:'サーバー', showLabel:true}, {key:'domain', label:'ドメイン管理', showLabel:true}, {key:'theme', type:'textarea', label:'テーマ・主なプラグイン', showLabel:true}, {key:'contact', type:'textarea', label:'担当・連絡先', showLabel:true}, {key:'maintContract', label:'保守契約', showLabel:true}, {key:'maintBy', label:'保守の担当', showLabel:true}, {key:'maintFreq', label:'頻度', showLabel:true}, {key:'maintWhen', type:'textarea', label:'実施日・時期', showLabel:true}, {key:'maintWork', type:'textarea', label:'作業内容', showLabel:true}, {key:'note', type:'textarea', label:'備考', showLabel:true}], stamp:'infoUpdatedAt'},
+    siteinfo:{collection:'siteProjects', fields:[{key:'category', type:'select', label:'分類', showLabel:true}, {key:'url', label:'サイトURL', showLabel:true}, {key:'server', label:'サーバー', showLabel:true}, {key:'domain', label:'ドメイン管理', showLabel:true}, {key:'theme', type:'textarea', label:'テーマ・主なプラグイン', showLabel:true}, {key:'contact', type:'textarea', label:'担当・連絡先', showLabel:true}, {key:'maintContract', label:'保守契約', showLabel:true}, {key:'maintBy', label:'保守の担当', showLabel:true}, {key:'maintFreq', label:'頻度', showLabel:true}, {key:'maintWhen', type:'textarea', label:'実施日・時期', showLabel:true}, {key:'maintWork', type:'textarea', label:'作業内容', showLabel:true}, {key:'note', type:'textarea', label:'備考', showLabel:true}], stamp:'infoUpdatedAt'},
     log:{collection:'staffNotes', fields:[{key:'author', label:'お名前', fallback:'匿名'}, {key:'text', type:'textarea', label:'内容', required:true}]},
     comment:{collection:'siteMemoComments', fields:[{key:'author', label:'お名前', fallback:'匿名'}, {key:'text', type:'textarea', label:'内容', required:true}]}
   };
@@ -119,6 +119,12 @@
       const disabled = item.busy || !canWrite(definition.collection);
       function field(f) {
         const attrs = ' data-wb-field="'+f.key+'" data-kind="'+kind+'" data-id="'+E(id)+'" data-focus-key="'+E(kind+':'+id+':'+f.key)+'" aria-label="'+E(f.label)+'"'+(disabled?' disabled':'')+(f.className?' class="'+f.className+'"':'');
+        // The only select is 分類: 未分類 (empty) plus the shared category list.
+        if (f.type==='select') {
+          const names = options.categories ? options.categories() : [], current = item.draft[f.key];
+          const opts = [['',W.UNCATEGORIZED]].concat(names.map(n => [n,n])).map(([v,t]) => '<option value="'+E(v)+'"'+(v===current||(!v&&!names.includes(current))?' selected':'')+'>'+E(t)+'</option>').join('');
+          return (f.showLabel?'<div class="staff-section-label">'+E(f.label)+'</div>':'')+'<select'+attrs+'>'+opts+'</select>';
+        }
         return (f.showLabel?'<div class="staff-section-label'+(f.labelClass?' '+f.labelClass:'')+'">'+E(f.label)+'</div>':'')+(f.type==='textarea'?'<textarea'+attrs+' placeholder="'+E(f.label)+'">'+E(item.draft[f.key])+'</textarea>':'<input type="'+(f.type||'text')+'"'+attrs+' placeholder="'+E(f.label)+'" value="'+E(item.draft[f.key])+'">');
       }
       const rows = definition.fields.filter(f => f.row), rest = definition.fields.filter(f => !f.row);
@@ -194,7 +200,8 @@
       const disabled = !canWrite('siteProjects') || creating.has(id);
       const editBtn = '<button type="button" data-wb-action="siteinfo-edit" data-kind="siteinfo" data-id="'+E(id)+'" data-name="'+E(name)+'" data-focus-key="'+E('edit:siteinfo:'+id)+'"'+(disabled?' disabled':'')+'>編集</button>';
       // Empty fields are left out; a site with nothing filled in shows one （未入力） line.
-      const filled = definition.fields.filter(f => record && record[f.key]);
+      const categories = options.categories ? options.categories() : [];
+      const filled = definition.fields.filter(f => record && record[f.key] && (f.key !== 'category' || categories.includes(record[f.key])));
       const value = k => {
         const v = record[k];
         return k === 'url' && /^https?:\/\/\S+$/.test(v) ? '<a href="'+E(v)+'" target="_blank" rel="noopener noreferrer">'+E(v)+'</a>' : E(v);
@@ -258,5 +265,66 @@
       // Exposed read-only references are useful to dependency-free unit tests.
       drafts:editors,composers
     };
+  };
+
+  // 分類の編集 panel under the project list head: rename, reorder, add and delete
+  // categories in a draft, then save everything at once (W.saveCategories).
+  W.createCategoryEditor = options => {
+    const panel = options.panel;
+    let rows = null, base = [], busy = false, msg = '';
+    const arm = W.createDeleteArm(() => draw());
+    const isOpen = () => rows !== null;
+    const countOf = name => name ? options.projects().filter(tag => W.projectCategory(tag, options.siteProjects(), base) === name).length : 0;
+    function draw() {
+      panel.hidden = !isOpen(); options.toggle.setAttribute('aria-expanded', String(isOpen()));
+      if (!isOpen()) { panel.replaceChildren(); return; }
+      const dis = busy ? ' disabled' : '';
+      const list = rows.map((r, i) => {
+        const n = countOf(r.from), armed = arm.isArmed(i);
+        return '<li class="category-row"><input type="text" maxlength="30" data-cat-input="'+i+'" value="'+E(r.to)+'" aria-label="分類名"'+dis+'>'
+          +'<span class="category-row-count">'+n+'件</span>'
+          +'<button type="button" class="category-move" data-cat-up="'+i+'" aria-label="上へ"'+(i===0||busy?' disabled':'')+'>↑</button>'
+          +'<button type="button" class="category-move" data-cat-down="'+i+'" aria-label="下へ"'+(i===rows.length-1||busy?' disabled':'')+'>↓</button>'
+          +'<button type="button" class="category-del'+(armed?' armed':'')+'" data-cat-del="'+i+'"'+dis+'>'+(armed?(n?'もう一度で削除（'+n+'件は未分類へ）':'もう一度で削除'):'削除')+'</button></li>';
+      }).join('');
+      panel.innerHTML = '<div class="category-editor-title">分類の編集</div>'
+        +'<p class="category-editor-help">名前を変えると、その分類の案件もまとめて移ります。「'+W.UNCATEGORIZED+'」は分類が入っていない案件の置き場で、いつも一番上に出ます。</p>'
+        +(rows.length ? '<ol class="category-rows">'+list+'</ol>' : '<p class="category-editor-help">分類がまだありません。</p>')
+        +'<div class="category-add"><input type="text" maxlength="30" data-cat-new placeholder="新しい分類名" aria-label="新しい分類名"'+dis+'><button type="button" data-cat-add'+dis+'>追加</button></div>'
+        +(msg ? '<p class="form-msg" role="alert">'+E(msg)+'</p>' : '')
+        +'<div class="edit-form-foot"><button type="button" data-cat-cancel'+dis+'>キャンセル</button><button type="button" class="primary" data-cat-save'+(busy||!options.canWrite()?' disabled':'')+'>'+(busy?'保存中…':'保存')+'</button></div>';
+    }
+    function open() { base = options.categories().slice(); rows = base.map(n => ({from:n, to:n})); msg = ''; arm.reset(); draw(); }
+    function close() { if (busy) return; rows = null; arm.reset(); draw(); }
+    function add() {
+      const input = panel.querySelector('[data-cat-new]'), name = input.value.trim();
+      if (!name) return;
+      rows.push({from:null, to:name}); msg = ''; draw();
+      panel.querySelector('[data-cat-new]').focus();
+    }
+    async function save() {
+      if (busy || !options.canWrite()) return;
+      const clean = rows.map(r => ({from:r.from, to:r.to.trim()}));
+      msg = W.categoryRowsError(clean); if (msg) { draw(); return; }
+      busy = true; draw();
+      try { await W.saveCategories(options.db(), options.siteProjects(), base, clean); busy = false; rows = null; options.saved(); }
+      catch (err) { busy = false; msg = '保存できませんでした。もう一度お試しください。'; }
+      draw();
+    }
+    panel.addEventListener('input', e => { const i = e.target.dataset.catInput; if (i != null) rows[+i].to = e.target.value; });
+    panel.addEventListener('keydown', e => { if (e.target.dataset.catNew != null && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } });
+    panel.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || b.disabled || !isOpen()) return;
+      const d = b.dataset, swap = (i, j) => { [rows[i], rows[j]] = [rows[j], rows[i]]; arm.reset(); draw(); };
+      if (d.catUp != null) swap(+d.catUp, +d.catUp - 1);
+      else if (d.catDown != null) swap(+d.catDown, +d.catDown + 1);
+      else if (d.catDel != null) { if (arm.press(+d.catDel)) { rows.splice(+d.catDel, 1); draw(); } }
+      else if (d.catAdd != null) add();
+      else if (d.catCancel != null) close();
+      else if (d.catSave != null) void save();
+    });
+    options.toggle.addEventListener('click', () => { if (isOpen()) close(); else open(); });
+    draw();
+    return {isOpen, close, dispose:() => arm.dispose()};
   };
 })(Workboard);

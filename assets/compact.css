@@ -221,3 +221,40 @@ dialog .sheet-foot{padding:10px 16px}
 }
 /* 起動時のログイン確認中表示 */
 .login-checking{display:none;font-size:14px;color:var(--muted);margin-top:20px}.login-screen.checking .login-checking{display:block}.login-screen.checking .google-btn{display:none}
+/* 分類ごとに折りたたむ案件リスト。見出しは小さめの大文字ラベル風、中身は細い
+   縦線でつないで「どの分類の中か」が分かるようにする。閉じた分類に未確認の
+   更新があるときは見出しにも → を出し、折りたたんでも見落とさない。 */
+.notes-projects-tools{display:inline-flex;align-items:center;gap:8px}
+.notes-projects-head .category-edit-btn{font-size:11px;font-weight:700;line-height:1;letter-spacing:.06em;padding:5px 9px;border:1px solid var(--line);border-radius:99px;color:var(--muted);background:transparent;cursor:pointer}
+.notes-projects-head .category-edit-btn:hover,.notes-projects-head .category-edit-btn[aria-expanded=true]{color:var(--accent);border-color:var(--accent)}
+.project-list .project-group+.project-group{margin-top:2px}
+.project-group-head{position:relative;display:flex;align-items:center;gap:8px;width:100%;padding:8px 8px;border:0;border-radius:5px;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:700;letter-spacing:.06em;text-align:left;cursor:pointer}
+.project-group-head:hover{background:var(--soft);color:var(--ink)}
+.project-group-caret{flex:0 0 auto;width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform 150ms ease}
+.project-group-head[aria-expanded=true] .project-group-caret{transform:rotate(90deg)}
+.project-group-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.project-group-count{flex:0 0 auto;min-width:22px;padding:2px 7px;border-radius:99px;background:var(--soft);font-size:11px;text-align:center;font-variant-numeric:tabular-nums}
+.project-group-head.pinned .project-group-name::after{content:'→';margin-left:6px;color:var(--accent);font-weight:900}
+.project-group.uncategorized .project-group-head{color:var(--amber)}
+.project-group.uncategorized .project-group-count{background:var(--amber-soft)}
+.project-group-body{display:flex;flex-direction:column;gap:2px;margin:0 0 6px 10px;padding-left:6px;border-left:1px solid var(--line)}
+.project-group-body .project-button{min-height:36px;padding:7px 10px;font-size:13px}
+/* 分類の編集パネル（案件リストの幅＝約220pxに収まるよう、名前の入力欄を1行
+   使い、その下に件数と操作ボタンを並べる）。 */
+.category-editor{display:flex;flex-direction:column;gap:10px;margin:0 2px 10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.category-editor-title{font-size:13px;font-weight:700;color:var(--ink)}
+.category-editor-help{font-size:11px;line-height:1.7;color:var(--muted)}
+.category-rows{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.category-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.category-row input{grid-column:1/-1}
+.category-editor input{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit;font-size:13px}
+.category-row-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.category-editor .category-move,.category-editor .category-del,.category-add button{padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font-size:12px;line-height:1.2;cursor:pointer}
+.category-editor .category-del{color:var(--red)}
+.category-editor .category-del.armed{grid-column:1/-1;background:var(--red-soft);border-color:var(--red)}
+.category-add{display:flex;gap:4px}
+.category-add input{flex:1}
+.category-editor .edit-form-foot button{color:inherit}
+.category-editor .edit-form-foot button.primary{color:var(--on-accent)}
+.rename-project select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;font:inherit}
+.site-info .edit-form select{width:100%;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit;font:inherit}
