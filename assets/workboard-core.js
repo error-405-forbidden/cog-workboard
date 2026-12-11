@@ -102,7 +102,7 @@
   W.projectKey = name => encodeURIComponent(name).replace(/\./g, '%2E');
   // The same document also holds the site's fixed info (URL, server, ...), edited
   // from the サイト情報 pane next to the memos.
-  W.SITE_INFO_FIELDS = ['url', 'server', 'domain', 'theme', 'contact', 'note'];
+  W.SITE_INFO_FIELDS = ['url', 'server', 'domain', 'theme', 'contact', 'maintContract', 'maintBy', 'maintFreq', 'maintWhen', 'maintWork', 'note'];
   W.normalizeSiteProject = doc => {
     const raw = doc.data() || {};
     return {...Object.fromEntries(W.SITE_INFO_FIELDS.map(k => [k, String(raw[k] || '')])), _raw:raw, id:doc.id, name:W.canonicalProject(raw.name), removed:raw.removed === true, infoUpdatedAt:String(raw.infoUpdatedAt || '')};

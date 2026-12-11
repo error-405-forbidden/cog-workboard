@@ -4,7 +4,7 @@
   const definitions = {
     memo:{collection:'siteMemos', fields:[{key:'date', type:'date', label:'記録日', row:true}, {key:'author', label:'記入者', fallback:'未設定', row:true}, {key:'title', label:'タイトル（任意）'}, {key:'text', type:'textarea', label:'本文', required:true}], stamp:'updatedAt'},
     staff:{collection:'staffProfiles', fields:[{key:'name', label:'お名前', required:true, className:'staff-name-input'}, {key:'profile', type:'textarea', label:'プロフィール（スキル・稼働時間・レートなど）', showLabel:true, labelClass:'profile-label', className:'profile-input'}, {key:'currentWork', type:'textarea', label:'依頼している内容', showLabel:true}], stamp:'updatedAt'},
-    siteinfo:{collection:'siteProjects', fields:[{key:'url', label:'サイトURL', showLabel:true}, {key:'server', label:'サーバー', showLabel:true}, {key:'domain', label:'ドメイン管理', showLabel:true}, {key:'theme', type:'textarea', label:'テーマ・主なプラグイン', showLabel:true}, {key:'contact', type:'textarea', label:'担当・連絡先', showLabel:true}, {key:'note', type:'textarea', label:'備考', showLabel:true}], stamp:'infoUpdatedAt'},
+    siteinfo:{collection:'siteProjects', fields:[{key:'url', label:'サイトURL', showLabel:true}, {key:'server', label:'サーバー', showLabel:true}, {key:'domain', label:'ドメイン管理', showLabel:true}, {key:'theme', type:'textarea', label:'テーマ・主なプラグイン', showLabel:true}, {key:'contact', type:'textarea', label:'担当・連絡先', showLabel:true}, {key:'maintContract', label:'保守契約', showLabel:true}, {key:'maintBy', label:'保守の担当', showLabel:true}, {key:'maintFreq', label:'頻度', showLabel:true}, {key:'maintWhen', type:'textarea', label:'実施日・時期', showLabel:true}, {key:'maintWork', type:'textarea', label:'作業内容', showLabel:true}, {key:'note', type:'textarea', label:'備考', showLabel:true}], stamp:'infoUpdatedAt'},
     log:{collection:'staffNotes', fields:[{key:'author', label:'お名前', fallback:'匿名'}, {key:'text', type:'textarea', label:'内容', required:true}]},
     comment:{collection:'siteMemoComments', fields:[{key:'author', label:'お名前', fallback:'匿名'}, {key:'text', type:'textarea', label:'内容', required:true}]}
   };
@@ -193,15 +193,16 @@
       if (editors.has(key('siteinfo', id))) return '<div class="staff-profile site-info">'+form('siteinfo', id)+'</div>';
       const disabled = !canWrite('siteProjects') || creating.has(id);
       const editBtn = '<button type="button" data-wb-action="siteinfo-edit" data-kind="siteinfo" data-id="'+E(id)+'" data-name="'+E(name)+'" data-focus-key="'+E('edit:siteinfo:'+id)+'"'+(disabled?' disabled':'')+'>編集</button>';
+      // Empty fields are left out; a site with nothing filled in shows one （未入力） line.
+      const filled = definition.fields.filter(f => record && record[f.key]);
       const value = k => {
-        const v = record ? record[k] : '';
-        if (!v) return '<span class="site-info-empty">（未入力）</span>';
+        const v = record[k];
         return k === 'url' && /^https?:\/\/\S+$/.test(v) ? '<a href="'+E(v)+'" target="_blank" rel="noopener noreferrer">'+E(v)+'</a>' : E(v);
       };
       const updated = record && record.infoUpdatedAt ? W.createdDay(record.infoUpdatedAt) : '';
       return '<div class="staff-profile site-info"><div class="staff-name-row"><div class="staff-name">サイト情報</div><span class="row-actions">'+editBtn+'</span></div>'
         +(errors.has(id)?'<div class="form-msg" role="alert">'+E(errors.get(id))+'</div>':'')
-        +definition.fields.map(f => '<div class="staff-section"><div class="staff-section-label">'+E(f.label)+'</div><p class="project-note-text">'+value(f.key)+'</p></div>').join('')
+        +(filled.length ? filled.map(f => '<div class="staff-section"><div class="staff-section-label">'+E(f.label)+'</div><p class="project-note-text">'+value(f.key)+'</p></div>').join('') : '<p class="project-note-text"><span class="site-info-empty">（未入力）</span></p>')
         +'<p class="staff-updated">パスワード類はここに書かず、COG Vaultで管理してください。'+(updated?'<br>最終更新：'+E(updated):'')+'</p></div>';
     }
     async function editSiteInfo(id, name) {
